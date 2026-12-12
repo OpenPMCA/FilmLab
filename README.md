@@ -4,8 +4,6 @@ A film lab on the camera, for Sony cameras with PlayMemories Camera Apps (PMCA).
 
 Package `org.openpmca.filmlab` · version 0.1.0 · Android API 10.
 
-**Not yet run on a camera.** The host tests pass and the APK builds and verifies; that is all.
-
 ![Shelf](docs/shelf.png)
 
 ## Films
