@@ -119,5 +119,33 @@ public class FilmLabTest {
         lab.tick(6000 + Lab.REWIND_MS);
         check(lab.screen == Lab.SHELF, "shelf");
         check(!lab.back(9000), "menu on the shelf closes");
+
+        // a 24-exposure roll: no peeking, and when it runs out it rewinds and develops by itself
+        lab.length = 0;
+        lab.up(9500);
+        lab.up(9500);
+        lab.up(9500);
+        check(lab.length == 0 && Lab.LENGTHS[lab.length] == 24, "up cycles the roll length");
+        lab.enter(10000);
+        lab.tick(10000 + Lab.LOAD_MS);
+        check(lab.screen == Lab.SHOOT && lab.limited(), "a roll with an end");
+        lab.sheet(13000);
+        check(lab.screen == Lab.SHOOT, "no peeking at the prints mid-roll");
+        lab.exposed(23, 14000);
+        check(lab.screen == Lab.SHOOT, "one left");
+        lab.exposed(1, 15000);
+        check(lab.screen == Lab.REWIND && lab.finished, "the last frame rewinds the roll");
+        lab.tick(15000 + Lab.REWIND_MS);
+        check(lab.screen == Lab.REWIND, "a moment on the end of the roll");
+        lab.tick(15000 + Lab.REWIND_MS + 700);
+        check(lab.screen == Lab.SHEET && lab.developing && !lab.finished, "then its prints, developing");
+        check(lab.back(20000) && lab.screen == Lab.SHELF && !lab.developing, "back to the shelf");
+        lab.length = 2;
+        lab.enter(21000);
+        lab.tick(21000 + Lab.LOAD_MS);
+        lab.exposed(500, 25000);
+        check(lab.screen == Lab.SHOOT && !lab.limited(), "an endless roll never ends");
+        lab.sheet(26000);
+        check(lab.screen == Lab.SHEET, "and can be looked at any time");
     }
 }

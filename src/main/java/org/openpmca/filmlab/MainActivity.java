@@ -50,6 +50,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, La
     /** the film on the camera, and the one about to be */
     private Film onCamera, wanted;
     private float aspect;
+    /** where the loaded roll starts in the record of shots */
+    private volatile int rollStart;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -57,6 +59,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, La
         SharedPreferences prefs = getPreferences(MODE_PRIVATE);
         rig = new CameraRig(prefs);
         rolls = new Rolls(new File(getFilesDir(), "rolls.tsv"));
+        lab.length = Math.max(0, Math.min(Lab.LENGTHS.length - 1, prefs.getInt("length", 2)));
         int last = Film.indexOf(prefs.getString("film", ""));
         if (last >= 0) lab.selected = last + 1;
         lab.photos = this;
@@ -123,6 +126,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, La
                 }
             });
             lab.error = null;
+            if (lab.screen == Lab.SHOOT && lab.limited()) rig.reviewOff();
             startPreview();
             onCamera = null;
             wanted = null;
@@ -161,10 +165,12 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, La
             boolean album = screen == Lab.SHEET || screen == Lab.PRINT;
             boolean wasAlbum = from == Lab.SHEET || from == Lab.PRINT;
             if (screen == Lab.LOADING) newRoll();
+            if (screen == Lab.SHOOT && lab.limited()) rig.reviewOff();
+            if (from == Lab.SHOOT) rig.reviewBack();
             if (screen == Lab.REWIND) sweep(lab.loaded.id, SWEEPS);
             if (album && !wasAlbum) {                 // the camera will not decode photos while it is held
                 closeCamera();
-                lab.prints = rolls.onCard();
+                lab.prints = lab.developing ? rolls.since(rollStart) : rolls.onCard();
             } else if (wasAlbum && !album && resumed) {
                 openCamera();
             }
@@ -202,9 +208,9 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, La
     }
 
     private void newRoll() {
-        getPreferences(MODE_PRIVATE).edit().putString("film", lab.loaded.id).commit();
+        getPreferences(MODE_PRIVATE).edit().putString("film", lab.loaded.id).putInt("length", lab.length).commit();
         chain++;                                      // ends the sweeps still running for the last one
-        worker.post(new Runnable() { public void run() { rolls.mark(dcim()); rolls.newRoll(); } });
+        worker.post(new Runnable() { public void run() { rolls.mark(dcim()); rolls.newRoll(); rollStart = rolls.count(); } });
     }
 
     /** looks for new pictures until they have been written out, and counts them on the roll */

@@ -106,6 +106,20 @@ final class Rolls {
         return out;
     }
 
+    /** how many shots are recorded, to mark where a roll starts */
+    synchronized int count() { return shots.size(); }
+
+    /** the shots from the given count on, first frame first, leaving out photos no longer on the card */
+    synchronized List<Shot> since(int start) {
+        List<Shot> out = new ArrayList<Shot>();
+        for (int i = Math.max(0, start); i < shots.size(); i++) {
+            Shot s = shots.get(i);
+            File f = new File(s.path);
+            if (f.isFile() && f.length() == s.size) out.add(s);
+        }
+        return out;
+    }
+
     private void append(Shot s) {
         try {
             Writer out = new OutputStreamWriter(new FileOutputStream(log, true), "UTF-8");

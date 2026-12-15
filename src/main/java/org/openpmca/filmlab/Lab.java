@@ -22,7 +22,9 @@ import java.util.List;
 final class Lab {
     static final int SHELF = 0, LOADING = 1, SHOOT = 2, REWIND = 3, SHEET = 4, PRINT = 5;
     static final int H = 480;
-    static final long LOAD_MS = 2400, REWIND_MS = 900, SHUTTER_MS = 260, OPEN_MS = 380, FADE_MS = 220;
+    static final long LOAD_MS = 2400, REWIND_MS = 900, SHUTTER_MS = 260, OPEN_MS = 380, FADE_MS = 220, DEVELOP_MS = 420;
+    /** exposures on a roll; 0 is a roll that never ends */
+    static final int[] LENGTHS = {24, 36, 0};
     private static final int CARD = 214, TABLE = 290, COLS = 4, ROWS = 3;
 
     private static final int INK = 0xff14110f, TABLE_TOP = 0xff221d19, CREAM = 0xfff4ecdf,
@@ -43,11 +45,18 @@ final class Lab {
     int print;
     String error;
     Photos photos;
+    /** the roll length chosen on the shelf, as an index into LENGTHS */
+    int length = 2;
+    /** the roll ran out: rewinding it, then its prints coming up on the sheet */
+    boolean finished, developing;
     int width = 854;
 
     private float scroll = 1;
     private long drawnAt;
     private int back = SHELF;
+    private long lengthAt = -10000;
+    /** the loaded roll's length, fixed when it was loaded */
+    private int exposures;
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint image = new Paint(Paint.FILTER_BITMAP_FLAG);
@@ -73,7 +82,13 @@ final class Lab {
             print = Film.clamp(print + by, 0, prints.size() - 1);
     }
 
-    void up(long now) { if (screen == SHEET) step(-columns(), now); }
+    void up(long now) {
+        if (screen == SHEET) step(-columns(), now);
+        else if (screen == SHELF) { length = (length + 1) % LENGTHS.length; lengthAt = now; }
+    }
+
+    /** a roll with an end: no looking at the pictures until it is finished */
+    boolean limited() { return exposures > 0; }
 
     void down(long now) {
         if (screen == SHEET) step(columns(), now);
@@ -85,6 +100,8 @@ final class Lab {
             if (selected == 0) { sheet(now); return; }
             loaded = focused();
             frame = 0;
+            exposures = LENGTHS[length];
+            finished = developing = false;
             go(LOADING, now);
         } else if (screen == SHEET && !prints.isEmpty()) {
             go(PRINT, now);
@@ -97,6 +114,7 @@ final class Lab {
     boolean back(long now) {
         if (screen == SHELF) return false;
         if (screen == SHOOT) go(REWIND, now);
+        else if (screen == SHEET && developing) { developing = false; go(SHELF, now); }
         else if (screen == PRINT) go(SHEET, now);
         else if (screen == SHEET) go(back, now);
         else if (screen == LOADING) go(SHELF, now);
@@ -106,6 +124,8 @@ final class Lab {
     /** the contact sheet, from the shelf or while shooting */
     void sheet(long now) {
         if (screen != SHELF && screen != SHOOT) return;
+        if (screen == SHOOT && limited()) return;       // no peeking before the roll is developed
+        developing = false;
         back = screen;
         print = 0;
         go(SHEET, now);
@@ -115,12 +135,24 @@ final class Lab {
     void exposed(int count, long now) {
         frame += count;
         exposedAt = now;
+        if (screen == SHOOT && limited() && frame >= exposures) {
+            finished = true;
+            go(REWIND, now);
+        }
     }
 
     /** moves on from the animations that end by themselves */
     void tick(long now) {
         if (screen == LOADING && now - since >= LOAD_MS) go(SHOOT, now);
-        else if (screen == REWIND && now - since >= REWIND_MS) go(SHELF, now);
+        else if (screen == REWIND && now - since >= REWIND_MS + (finished ? 700 : 0)) {
+            if (finished) {                                // straight to the roll's prints, developing
+                finished = false;
+                developing = true;
+                back = SHELF;
+                print = 0;
+                go(SHEET, now);
+            } else go(SHELF, now);
+        }
     }
 
     // ------------------------------------------------------------------ drawing
@@ -171,13 +203,30 @@ final class Lab {
                 card(c, i, x, 376 - near * 22, 0.84f + near * 0.42f, near);
             }
         }
+        lengthPill(c, now);
         // where on the shelf this is
         float left = middle - Film.ALL.length * 5;
         for (int i = 0; i <= Film.ALL.length; i++) {
             int colour = i == selected ? AMBER : 0xff4a413a;
             fill(c, left + i * 10, H - 12, left + i * 10 + 6, H - 8, colour);
         }
-        return scroll != target;
+        return scroll != target || now - lengthAt < 320;
+    }
+
+    /** the roll length, top right; up changes it */
+    private void lengthPill(Canvas c, long now) {
+        int n = LENGTHS[length];
+        String s = n == 0 ? "\u221e" : String.valueOf(n);
+        float pop = bounce((now - lengthAt) / 320f);
+        float w = 104, r = width - 18, t = 18;
+        round(c, r - w, t, r, t + 34, 17, 0xd914110f);
+        c.save();
+        c.translate(r - w + 26, t + 17);
+        c.scale(0.18f + 0.04f * (1 - pop), 0.18f + 0.04f * (1 - pop));
+        canister(c, focused() == null ? Film.ALL[0] : focused(), 0, 0, 1, pop * 2);
+        c.restore();
+        text(c, s, r - 44, t + 24 + (1 - pop) * 4, 19, AMBER, Paint.Align.CENTER, Typeface.MONOSPACE);
+        text(c, "EXP", r - 14, t + 23, 10, DIM, Paint.Align.RIGHT, Typeface.DEFAULT_BOLD);
     }
 
     private void card(Canvas c, int index, float x, float y, float scale, float near) {
@@ -336,6 +385,8 @@ final class Lab {
         c.restore();
         text(c, loaded.brand + " " + loaded.name, middle, 440, 30, alpha(CREAM, 1 - away),
                 Paint.Align.CENTER, Typeface.DEFAULT_BOLD);
+        if (finished) text(c, "End of roll", middle, 60, 22, alpha(AMBER, ease(t * 3)),
+                Paint.Align.CENTER, Typeface.MONOSPACE);
     }
 
     private boolean shoot(Canvas c, long now) {
@@ -352,9 +403,11 @@ final class Lab {
         c.save();
         c.clipRect(width - 110, top + 14, width - 14, H - 4);
         round(c, width - 104, top + 16, width - 18, H - 6, 6, 0xff1f1b18);
+        int counter = limited() ? 20 : 24;
         if (k < 1 && frame > 0)
-            text(c, String.valueOf(frame - 1), width - 61, H - 15 - k * 34, 24, AMBER, Paint.Align.CENTER, Typeface.MONOSPACE);
-        text(c, String.valueOf(frame), width - 61, H - 15 + (1 - k) * 34, 24, AMBER, Paint.Align.CENTER, Typeface.MONOSPACE);
+            text(c, String.valueOf(frame - 1), width - 61 - (limited() ? 14 : 0), H - 15 - k * 34, counter, AMBER, Paint.Align.CENTER, Typeface.MONOSPACE);
+        text(c, String.valueOf(frame), width - 61 - (limited() ? 14 : 0), H - 15 + (1 - k) * 34, counter, AMBER, Paint.Align.CENTER, Typeface.MONOSPACE);
+        if (limited()) text(c, "/" + exposures, width - 24, H - 15, 14, DIM, Paint.Align.RIGHT, Typeface.MONOSPACE);
         c.restore();
 
         long age = now - since;
@@ -380,7 +433,8 @@ final class Lab {
 
     private boolean contactSheet(Canvas c, long now) {
         fill(c, 0, 0, width, H, INK);
-        text(c, "Prints", 24, 38, 26, CREAM, Paint.Align.LEFT, Typeface.DEFAULT_BOLD);
+        String title = developing && loaded != null ? loaded.brand + " " + loaded.name : "Prints";
+        text(c, title, 24, 38, 26, CREAM, Paint.Align.LEFT, Typeface.DEFAULT_BOLD);
         boolean moving = now - since < FADE_MS;
         if (prints.isEmpty()) {
             for (int i = 0; i < 3; i++) fill(c, width / 2f - 190 + i * 130, 190, width / 2f - 70 + i * 130, 270, 0xff1f1b18);
@@ -399,6 +453,10 @@ final class Lab {
                 Bitmap thumb = photos == null ? null : photos.thumb(shot.path);
                 if (thumb == null) moving = true;
                 else fit(c, thumb, x + 12, y + 12, x + cw - 12, y + ch - 30);
+                if (developing) {                          // each print comes up out of the dark, one after the other
+                    float dark = 1 - ease((now - since - FADE_MS - (i - first) * 140) / (float) DEVELOP_MS);
+                    if (dark > 0) { fill(c, x + 12, y + 12, x + cw - 12, y + ch - 30, alpha(0xff2a1c14, dark)); moving = true; }
+                }
                 Film film = film(shot.film);
                 if (film != null) {
                     fill(c, x + 12, y + ch - 23, x + 18, y + ch - 11, film.color);

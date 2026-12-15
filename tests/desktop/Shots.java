@@ -66,6 +66,11 @@ public class Shots implements Lab.Photos {
         save(lab, s.developed(Film.ALL[0]), 18000, -10000, new File(dir, "shelf-prints.png"));
 
         lab.selected = 4;
+        lab.length = 0;
+        lab.up(19900);
+        settle(lab, 19990);
+        save(lab, s.developed(lab.focused()), 20000 - 10, -10000, new File(dir, "shelf-length.png"));
+        lab.length = 1;
         lab.enter(20000);
         long[] at = {150, 500, 1250, 1850, 2350};
         for (int i = 0; i < at.length; i++)
@@ -76,8 +81,13 @@ public class Shots implements Lab.Photos {
         lab.exposed(12, 25000);
         save(lab, live, 27000, -10000, new File(dir, "shoot.png"));
         save(lab, live, 28060, 28000, new File(dir, "shutter.png"));
-        lab.back(30000);
-        save(lab, null, 30300, -10000, new File(dir, "rewind.png"));
+        lab.exposed(24, 29000);
+        save(lab, null, 29300, -10000, new File(dir, "rewind.png"));
+        lab.tick(29000 + Lab.REWIND_MS + 700);
+        lab.prints = new ArrayList<Rolls.Shot>();
+        for (int k = 0; k < 8; k++) lab.prints.add(new Rolls.Shot("/DCIM/R" + k + ".JPG", lab.loaded.id, k + 1, 1));
+        save(lab, null, 29000 + Lab.REWIND_MS + 700 + 520, -10000, new File(dir, "developing.png"));
+        lab.back(30500);
         lab.tick(31000);
         List<Rolls.Shot> prints = new ArrayList<Rolls.Shot>();
         for (int i = 0; i < 11; i++)

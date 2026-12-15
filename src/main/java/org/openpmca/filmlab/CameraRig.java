@@ -96,6 +96,29 @@ final class CameraRig {
         }
     }
 
+    private Object review;
+    private int reviewWas = -1;
+
+    /** no picture shown after each shot, as on film, until reviewBack */
+    void reviewOff() {
+        if (cameraEx == null) return;
+        try {
+            if (review == null) {
+                review = Class.forName(SONY + "$AutoPictureReviewControl").newInstance();
+                cameraEx.getClass().getMethod("setAutoPictureReviewControl", review.getClass()).invoke(cameraEx, review);
+            }
+            if (reviewWas < 0) reviewWas = (Integer) method(review, "getPictureReviewTime").invoke(review);
+            method(review, "setPictureReviewTime", int.class).invoke(review, 0);
+        } catch (Exception e) { Log.w(TAG, "review", e); }
+    }
+
+    void reviewBack() {
+        if (review == null || reviewWas < 0) return;
+        try { method(review, "setPictureReviewTime", int.class).invoke(review, reviewWas); }
+        catch (Exception e) { Log.w(TAG, "review back", e); }
+        reviewWas = -1;
+    }
+
     void focus() { try { camera.autoFocus(null); } catch (RuntimeException e) { Log.w(TAG, "focus", e); } }
 
     void unfocus() { try { camera.cancelAutoFocus(); } catch (RuntimeException e) { Log.w(TAG, "unfocus", e); } }
@@ -112,12 +135,14 @@ final class CameraRig {
 
     void close() {
         if (cameraEx == null) return;
+        reviewBack();
         try { restore(); } catch (RuntimeException e) { Log.e(TAG, "settings not restored", e); }
         try { camera.stopPreview(); } catch (RuntimeException e) { Log.w(TAG, "stop", e); }
         try { call("release"); } catch (Exception e) { Log.e(TAG, "release", e); }
         cameraEx = null;
         camera = null;
         table = null;
+        review = null;
     }
 
     private void restore() {
